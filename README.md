@@ -25,6 +25,10 @@ Database on Supabase, hosting on GitHub Pages.
 
 ## Step 1b — the accounts
 
+First turn off public sign-up: **Authentication → Sign In / Providers → Allow new users to
+sign up** → off. The key in `config.js` is public, and any account that signs in can read and
+change the data. You can still add people yourself, as below.
+
 1. **Authentication → Users → Add user**, once per person — every cota holder has their own
    account. One email each, a password you choose, and tick **Auto Confirm User** — otherwise
    Supabase tries to send an email and stalls.
