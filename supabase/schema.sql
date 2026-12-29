@@ -146,6 +146,15 @@ create policy p_profiles on profiles for select
 drop policy if exists p_profiles_terms on profiles;
 create policy p_profiles_terms on profiles for update
   using (user_id = auth.uid()) with check (user_id = auth.uid());
+-- the policy picks the row, this picks the column: without it a member could set admin
+revoke update on profiles from anon, authenticated;
+grant update (terms_at) on profiles to authenticated;
+
+-- the signed-in person's code
+create or replace function my_hh() returns text
+  language sql stable set search_path = public as $$
+  select hh from profiles where user_id = auth.uid()
+$$;
 
 -- ─────────────── after creating the users ───────────────
 -- One account per person. Authentication → Users → Add user (tick "Auto Confirm User").
@@ -185,15 +194,26 @@ create table if not exists album (
   at       timestamptz default now()
 );
 alter table album enable row level security;
+-- every member sees it; only whoever added a photo, or an admin, changes or deletes it
 drop policy if exists p_album on album;
-create policy p_album on album for all
-  using (auth.uid() is not null) with check (auth.uid() is not null);
+drop policy if exists p_album_read on album;
+drop policy if exists p_album_insert on album;
+drop policy if exists p_album_update on album;
+drop policy if exists p_album_delete on album;
+create policy p_album_read   on album for select using (auth.uid() is not null);
+create policy p_album_insert on album for insert with check (hh = my_hh() or is_admin());
+create policy p_album_update on album for update
+  using (hh = my_hh() or is_admin()) with check (hh = my_hh() or is_admin());
+create policy p_album_delete on album for delete using (hh = my_hh() or is_admin());
 do $$ begin
   begin alter publication supabase_realtime add table album; exception when duplicate_object then null; end;
 end $$;
+-- the files follow the same rule: they are stored as <code>/<id>.jpg
 drop policy if exists "album read"   on storage.objects;
 drop policy if exists "album add"    on storage.objects;
 drop policy if exists "album remove" on storage.objects;
 create policy "album read"   on storage.objects for select to authenticated using (bucket_id = 'album');
-create policy "album add"    on storage.objects for insert to authenticated with check (bucket_id = 'album');
-create policy "album remove" on storage.objects for delete to authenticated using (bucket_id = 'album');
+create policy "album add"    on storage.objects for insert to authenticated
+  with check (bucket_id = 'album' and (split_part(name, '/', 1) = public.my_hh() or public.is_admin()));
+create policy "album remove" on storage.objects for delete to authenticated
+  using (bucket_id = 'album' and (split_part(name, '/', 1) = public.my_hh() or public.is_admin()));
